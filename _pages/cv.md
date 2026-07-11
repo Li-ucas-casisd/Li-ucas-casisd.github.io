@@ -19,9 +19,6 @@ Education
 
 Skills
 ======
-* Machine Learning
-  * LLM, Agent
-  * Case Study
 * **Machine Learning**
   Statistical machine learning; LLMs; Multimodal.
 * **Social Network**
