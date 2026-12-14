@@ -15,7 +15,7 @@ I am on the 2026–2027 job market. Please feel free to contact me for research 
 
 Experiments
 ======
-[**Beijing flood accessibility map · 北京可达圈内涝实验**](/experiments/beijing-flood/)
+[**Beijing flood accessibility map**](/experiments/beijing-flood/)
 
 How far can you drive in 30 minutes if two roads flood? Change the departure time and compare the areas and shops you can reach.
 
