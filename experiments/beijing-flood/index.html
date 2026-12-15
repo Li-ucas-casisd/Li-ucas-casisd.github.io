@@ -83,8 +83,42 @@ footer{background:#091525d9;padding:1px 4px;border-radius:4px}
 }
 @media(max-width:360px){footer{font-size:8px}#dock .row{gap:3px}#quick button{padding:6px 3px}}
 @media(max-height:630px) and (max-width:620px){#dock{width:calc(100% - 20px)}nav{bottom:110px}}
+/* 首屏加载与底部分时模拟各自显示进度。 */
+#boot{position:fixed;inset:0;z-index:100;display:grid;place-items:center;background:radial-gradient(ellipse at 50% 43%,#113347,#0c1b30 45%,#081322 90%);transition:opacity .24s ease;overflow:auto}
+#boot.done{opacity:0;pointer-events:none}
+#bootBox{width:min(390px,87vw);padding:16px 0;text-align:center}
+#bootArt{display:block;width:min(260px,68vw);height:auto;max-height:32vh;margin:0 auto 6px}
+#bootPulse{transform-origin:130px 78px;animation:pulseMap 2s ease-out infinite}
+@keyframes pulseMap{0%{transform:scale(.5);opacity:.9}100%{transform:scale(3.5);opacity:0}}
+#bootName{font-size:clamp(19px,4.6vw,24px);letter-spacing:-.02em;line-height:1.3;font-weight:600;color:#f3f8ff}
+#bootRow{display:flex;justify-content:space-between;align-items:baseline;gap:8px;margin:32px 0 10px;font-size:14px;color:#e3edf9;text-align:left}
+#bootPct{font-size:20px;line-height:1.1;color:#79f2da;font-weight:600}
+#bootTrack{height:7px;overflow:hidden;background:#c0dfff22;border-radius:8px}
+#bootFill{height:100%;width:0;border-radius:inherit;background:linear-gradient(90deg,#419ecb,#69f5ce)}
+#bootHint{min-height:22px;line-height:1.6;font-size:12px;color:#acbfd7;margin-top:11px}
+#bootPct,#bootHint{font-variant-numeric:tabular-nums}
+#bootRetry{display:block;margin:16px auto 0;background:#79f2da;color:#092432;border-radius:10px;padding:10px 25px}
+#boot [hidden]{display:none}
+#boot.failed #bootPulse{animation:none}
+#boot.failed #bootRow{justify-content:center;text-align:center}
+@media(prefers-reduced-motion:reduce){#bootPulse{animation:none}#boot,#bootFill{transition:none}}
+@media(max-height:420px){#bootArt{max-height:23vh}#bootRow{margin-top:14px}}
 </style>
-<body><canvas id="base"></canvas><canvas id="heat"></canvas><canvas id="labels"></canvas><div id="markers"></div>
+<body>
+<div id="boot" aria-labelledby="bootName" role="region"><div id="bootBox">
+<svg id="bootArt" viewBox="0 0 260 152" aria-hidden="true" fill="none">
+<defs><path id="contour" d="M130 12l25 8 20-3 16 16 22 7 4 17 19 14-13 22-25 7-7 20-21-1-22 19-34-8-23 7-13-14-30-8-5-20-25-14 16-18 3-18 28-8 13-16 30 4z"/></defs>
+<g stroke="#62dbc4" stroke-width="1.4" stroke-linejoin="round" fill="#2bb6af" fill-opacity=".075">
+<use href="#contour" opacity=".22"/><use href="#contour" transform="translate(26 15.6) scale(.8)" opacity=".42"/><use href="#contour" transform="translate(52 31.2) scale(.6)" opacity=".68"/><use href="#contour" transform="translate(78 46.8) scale(.4)" opacity=".95"/></g>
+<path d="M26 103l35-14 16 5 30-18 23 2 16-18 26 3 25-19 23-4" stroke="#b0fae8" stroke-opacity=".6" stroke-width="1.5" stroke-dasharray="3 4"/>
+<circle id="bootPulse" cx="130" cy="78" r="10" stroke="#73f7d9" stroke-width="1.4"/>
+<circle cx="130" cy="78" r="6" fill="#58e3c9" stroke="#fff" stroke-width="2"/></svg>
+<div id="bootName">Beijing Flood Accessibility Map</div>
+<div id="bootRow"><span id="bootStep" role="status">Preparing the map…</span><span id="bootPct">0%</span></div>
+<div id="bootTrack" role="progressbar" aria-label="Map loading progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><div id="bootFill"></div></div>
+<div id="bootHint">Preparing two map files</div><button id="bootRetry" hidden>Retry</button></div></div>
+<div id="mapApp" inert>
+<canvas id="base"></canvas><canvas id="heat"></canvas><canvas id="labels"></canvas><div id="markers"></div>
 <button id="place" class="glass"><svg viewBox="0 0 24 24"><path d="M20 10Q20 15 12 22 4 15 4 10a8 8 0 0 1 16 0Z"/><circle cx="12" cy="10" r="3"/></svg><span class="wide">Beijing · </span><span id="where"></span><svg viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg></button>
 <div class="glass" id="kpi"><span id="kind" class="wide">Reachable area</span><b id="num">—</b>km²<button id="info" title="Data and methods"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v5m0-9v.2"/></svg></button></div>
 <div id="detail"></div>
@@ -227,10 +261,67 @@ for(let o of O){o.short=o.id==='buaa'?'Beihang':o.name}
 let W,T,D,cx,cy,k,roads,names,cur=O[2],mode='',timer,auto=true,ready=false
 const sx=x=>W/2+(x-cx)*k,sy=y=>T/2+(y-cy)*k
 // 两份压缩数据只在打开实验后加载，浏览器在本地解压。
-async function unzip(url){
- const res=await fetch(url)
- if(!res.ok)throw Error('Network download failed '+res.status)
- return new Response(res.body.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer()
+// 前 80% 按压缩数据字节计，后续按解压、绘图、路网初始化和首次路线计算的完成情况推进。
+const boot=Q('boot'),loads=[0,0],sizes=[6078994,10965565]
+let startup=true,failed=false,lastPct=0
+function showBoot(p,stage,hint){
+ if(!startup||failed)return
+ lastPct=Math.max(lastPct,Math.min(100,Math.floor(p)))
+ Q('bootPct').textContent=lastPct+'%'
+ Q('bootFill').style.width=lastPct+'%'
+ Q('bootTrack').setAttribute('aria-valuenow',lastPct)
+ if(Q('bootStep').textContent!==stage)Q('bootStep').textContent=stage
+ Q('bootHint').textContent=hint
+}
+function bytes(i,n){
+ loads[i]+=n
+ const got=loads[0]+loads[1],total=sizes[0]+sizes[1]
+ const mb=x=>(x/1e6).toFixed(1)
+ showBoot(Math.min(80,80*got/total),'Downloading map data',mb(got)+' / '+mb(total)+' MB · Data transfer')
+}
+function failBoot(err){
+ if(!startup||failed)return
+ failed=true
+ boot.classList.add('failed')
+ Q('bootTrack').hidden=Q('bootPct').hidden=true
+ Q('bootStep').textContent='Could not load the map'
+ Q('bootHint').textContent='Check your connection and retry in a recent browser.'
+ Q('bootRetry').hidden=false
+ Q('bootRetry').focus()
+ console.error(err)
+}
+Q('bootRetry').onclick=()=>location.reload()
+function finishBoot(){
+ if(!startup||failed)return
+ showBoot(100,'Map ready','')
+ startup=false
+ Q('mapApp').removeAttribute('inert')
+ setTimeout(()=>{boot.classList.add('done');setTimeout(()=>boot.remove(),260)},190)
+}
+const yieldPaint=()=>new Promise(resolve=>setTimeout(resolve,18))
+async function unzip(stream){
+ return new Response(stream.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer()
+}
+async function readData(url,i){
+ const controller=new AbortController()
+ let timer
+ const reset=()=>{clearTimeout(timer);timer=setTimeout(()=>controller.abort(),45000)}
+ reset()
+ try{
+  const res=await fetch(url,{signal:controller.signal})
+  if(!res.ok)throw Error('HTTP '+res.status)
+  const length=Number(res.headers.get('content-length'))
+  if(length>0&&!res.headers.get('content-encoding'))sizes[i]=length
+  const chunks=[],reader=res.body.getReader()
+  for(;;){
+   const {value,done}=await reader.read()
+   if(done)break
+   reset()
+   chunks.push(value)
+   bytes(i,value.byteLength)
+  }
+  return new Blob(chunks).stream()
+ }finally{clearTimeout(timer)}
 }
 
 function resize(){
@@ -308,11 +399,11 @@ function clearSim(){
 }
 function receive(e){
  const a=e.data
- if(a==='ok'){ready=true;clearSim();return}
+ if(a==='ok'){showBoot(97,'Calculating routes',cur.short+' · '+clock(time()));ready=true;clearSim();return}
  pending=false
  if(a.id===version){
   let g=group(a.h);results.set(g,a);cache.set(g,count(a))
-  if(g===group(time())||layer==='compare'&&g===group(time()===8?18:8)){overlay();labels()}else bars()
+  if(g===group(time())||layer==='compare'&&g===group(time()===8?18:8)){overlay();labels();finishBoot()}else bars()
  }
  next()
 }
@@ -559,21 +650,35 @@ onresize=()=>{if(W>=800&&innerWidth<800)fold(true);else if(W<800&&innerWidth>=80
 
 async function start(){
  resize()
- let [data,buf]=await Promise.all([unzip('./map.bin'),unzip('./network.bin')])
- status('Building the road network…')
+ await yieldPaint()
+ const streams=await Promise.all([readData('./map.bin',0),readData('./network.bin',1)])
+ showBoot(80,'Unpacking data','Base map and road network')
+ await yieldPaint()
+ let [data,buf]=await Promise.all(streams.map(unzip))
+ showBoot(85,'Drawing the map','Preparing roads and labels')
+ await yieldPaint()
+
  let [raw,n]=JSON.parse(new TextDecoder().decode(data));names=n
- roads=raw.map(group=>{
+ roads=[]
+ let built=0,totalPaths=raw.reduce((sum,g)=>sum+g.length,0),lastFrame=performance.now()
+ for(const group of raw){
   let chunks=new Map()
   for(let p of group){
+   if(++built%2000===0&&performance.now()-lastFrame>38){
+    showBoot(85+9*built/totalPaths,'Drawing the map',built.toLocaleString()+' / '+totalPaths.toLocaleString()+' [paths|条线面要素]')
+    await yieldPaint();lastFrame=performance.now()
+   }
    let x=Math.floor(p[0]/8000)*8000+4000,y=Math.floor(p[1]/8000)*8000+4000,key=x+','+y
    if(!chunks.has(key))chunks.set(key,[x,y,new Path2D()])
    let a=chunks.get(key)[2];a.moveTo(p[0],p[1]);for(let j=2;j<p.length;j+=2)a.lineTo(p[j],p[j+1])
   }
-  return [...chunks.values()]
- })
+  roads.push([...chunks.values()])
+ }
+ showBoot(94,'Building the road network','Preparing travel times')
+ await yieldPaint()
  worker=new Worker(URL.createObjectURL(new Blob([Q('worker').textContent],{type:'application/javascript'})))
- worker.onmessage=receive;worker.onerror=e=>status('Routing failed: '+e.message)
+ worker.onmessage=receive;worker.onerror=e=>startup?failBoot(e):status('Routing failed: '+e.message)
  worker.postMessage({buf},[buf])
 }
-start().catch(e=>{Q('msg').textContent='Unable to load. Check your connection and reload in a recent version of Chrome, Edge or Safari. '+e.message})
-</script></body></html>
+start().catch(failBoot)
+</script></div></body></html>
